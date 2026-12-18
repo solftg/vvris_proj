@@ -20,6 +20,24 @@ from app.schemas import (
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
 
+def find_ticket(db: Session, ticket_id: int) -> Ticket:
+    ticket = db.get(Ticket, ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    return ticket
+
+
+def check_ticket_access(ticket: Ticket, user: User) -> None:
+    if user.role == "employee" and ticket.author_id != user.id:
+        raise HTTPException(status_code=403)
+
+
+def get_user_ticket(db: Session, ticket_id: int, user: User) -> Ticket:
+    ticket = find_ticket(db, ticket_id)
+    check_ticket_access(ticket, user)
+    return ticket
+
+
 def serialize_ticket(ticket: Ticket) -> dict:
     return {
         "id": ticket.id,
@@ -49,6 +67,43 @@ def validate_department(db: Session, department_name: str) -> Department:
     return department
 
 
+def save_ticket(
+    db: Session,
+    title: str,
+    description: str,
+    department_name: str,
+    author_id: int,
+) -> Ticket:
+    ticket = Ticket(
+        title=title,
+        description=description,
+        department_name=department_name,
+        author_id=author_id,
+    )
+    db.add(ticket)
+    db.commit()
+    db.refresh(ticket)
+    return ticket
+
+
+def parse_upload(content: str, filename: str | None) -> list[dict]:
+    try:
+        if filename and filename.lower().endswith(".json"):
+            parsed = json.loads(content)
+            if isinstance(parsed, list):
+                return parsed
+            if isinstance(parsed, dict):
+                return parsed.get("tickets", [])
+            raise HTTPException(
+                status_code=400, detail="JSON должен содержать список заявок"
+            )
+        if filename and filename.lower().endswith(".csv"):
+            return list(csv.DictReader(io.StringIO(content)))
+        raise HTTPException(status_code=400, detail="Нужен файл .json или .csv")
+    except (json.JSONDecodeError, csv.Error) as exc:
+        raise HTTPException(status_code=400, detail=f"Ошибка файла: {exc}")
+
+
 @router.get("", response_model=list[TicketResponse])
 def list_tickets(
     user: User = Depends(get_current_user), db: Session = Depends(get_db)
@@ -66,15 +121,13 @@ def create_ticket(
     db: Session = Depends(get_db),
 ):
     validate_department(db, payload.department_name)
-    ticket = Ticket(
+    ticket = save_ticket(
+        db,
         title=payload.title,
         description=payload.description,
         department_name=payload.department_name,
         author_id=user.id,
     )
-    db.add(ticket)
-    db.commit()
-    db.refresh(ticket)
     return serialize_ticket(ticket)
 
 
@@ -84,11 +137,7 @@ def get_ticket(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ticket = db.query(Ticket).filter_by(id=ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Заявка не найдена")
-    if user.role == "employee" and ticket.author_id != user.id:
-        raise HTTPException(status_code=403)
+    ticket = get_user_ticket(db, ticket_id, user)
     return serialize_ticket(ticket)
 
 
@@ -99,11 +148,7 @@ def update_ticket(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ticket = db.query(Ticket).filter_by(id=ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Заявка не найдена")
-    if user.role == "employee" and ticket.author_id != user.id:
-        raise HTTPException(status_code=403)
+    ticket = get_user_ticket(db, ticket_id, user)
     if payload.department_name:
         validate_department(db, payload.department_name)
     for field in ("title", "description", "department_name"):
@@ -121,11 +166,7 @@ def delete_ticket(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ticket = db.query(Ticket).filter_by(id=ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Заявка не найдена")
-    if user.role == "employee" and ticket.author_id != user.id:
-        raise HTTPException(status_code=403)
+    ticket = get_user_ticket(db, ticket_id, user)
     db.delete(ticket)
     db.commit()
 
@@ -137,9 +178,7 @@ def change_status(
     user: User = Depends(require_support),
     db: Session = Depends(get_db),
 ):
-    ticket = db.query(Ticket).filter_by(id=ticket_id).first()
-    if not ticket:
-        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    ticket = find_ticket(db, ticket_id)
     ticket.status = payload.status
     db.commit()
     db.refresh(ticket)
@@ -153,26 +192,8 @@ async def bulk_create(
     db: Session = Depends(get_db),
 ):
     content = (await file.read()).decode("utf-8-sig")
-    rows: list[dict] = []
+    rows = parse_upload(content, file.filename)
     errors: list[str] = []
-
-    try:
-        if file.filename and file.filename.lower().endswith(".json"):
-            parsed = json.loads(content)
-            if isinstance(parsed, list):
-                rows = parsed
-            elif isinstance(parsed, dict):
-                rows = parsed.get("tickets", [])
-            else:
-                raise HTTPException(
-                    status_code=400, detail="JSON должен содержать список заявок"
-                )
-        elif file.filename and file.filename.lower().endswith(".csv"):
-            rows = list(csv.DictReader(io.StringIO(content)))
-        else:
-            raise HTTPException(status_code=400, detail="Нужен файл .json или .csv")
-    except (json.JSONDecodeError, csv.Error) as exc:
-        raise HTTPException(status_code=400, detail=f"Ошибка файла: {exc}")
 
     created = 0
     for index, row in enumerate(rows, start=1):
@@ -183,14 +204,13 @@ async def bulk_create(
             if not title or not description or not department_name:
                 raise ValueError("title, description и department_name обязательны")
             validate_department(db, department_name)
-            ticket = Ticket(
+            save_ticket(
+                db,
                 title=title,
                 description=description,
                 department_name=department_name,
                 author_id=user.id,
             )
-            db.add(ticket)
-            db.commit()
             created += 1
         except (ValueError, HTTPException, SQLAlchemyError) as exc:
             db.rollback()

@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.database import init_db
+from app.seed import seed_db
 from app.routes import auth, comments, pages, tickets
 
 app = FastAPI(title="Ticket System")
@@ -16,7 +16,7 @@ app.include_router(comments.router)
 
 @app.on_event("startup")
 def startup():
-    init_db()
+    seed_db()
 
 
 @app.exception_handler(HTTPException)
