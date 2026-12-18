@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Заявки{% endblock %}
+{% block content %}
+<header class="topbar">
+  <div><strong>Заявки</strong> · {{ user.username }} ({{ user.role }})</div>
+  <button id="logout-button" class="secondary">Выйти</button>
+</header>
+
+<section class="card">
+  <h1>Создать заявку</h1>
+  <form id="ticket-form">
+    <label>Заголовок<input name="title" required></label>
+    <label>Описание<textarea name="description" required></textarea></label>
+    <label>Отдел
+      <select name="department_name" required>
+        <option value="ИТ">ИТ</option>
+        <option value="АХО">АХО</option>
+        <option value="Бухгалтерия">Бухгалтерия</option>
+      </select>
+    </label>
+    <button type="submit">Создать</button>
+  </form>
+</section>
+
+{% if user.role == "support" %}
+<section class="card">
+  <h2>Массовая загрузка</h2>
+  <form id="bulk-form">
+    <input type="file" name="file" accept=".json,.csv" required>
+    <button type="submit">Загрузить JSON/CSV</button>
+  </form>
+  <p id="bulk-result"></p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Список заявок</h2>
+  <table>
+    <thead><tr><th>№</th><th>Заголовок</th><th>Отдел</th><th>Статус</th></tr></thead>
+    <tbody>
+      {% for ticket in tickets %}
+      <tr>
+        <td>{{ ticket.id }}</td>
+        <td><a href="/tickets/{{ ticket.id }}">{{ ticket.title }}</a></td>
+        <td>{{ ticket.department_name }}</td>
+        <td>{{ ticket.status }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4">Заявок пока нет</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
+

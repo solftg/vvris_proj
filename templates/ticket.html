@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Заявка №{{ ticket.id }}{% endblock %}
+{% block content %}
+<header class="topbar">
+  <a href="/tickets">← К списку заявок</a>
+  <button id="logout-button" class="secondary">Выйти</button>
+</header>
+<section class="card">
+  <h1>{{ ticket.title }}</h1>
+  <p>{{ ticket.description }}</p>
+  <p>Отдел: <strong>{{ ticket.department_name }}</strong></p>
+  <p>Автор: <strong>{{ ticket.author.username }}</strong></p>
+
+  {% if user.role == "support" %}
+  <label>Статус
+    <select id="status-select" data-ticket-id="{{ ticket.id }}">
+      <option value="open" {% if ticket.status == "open" %}selected{% endif %}>Открыта</option>
+      <option value="in_progress" {% if ticket.status == "in_progress" %}selected{% endif %}>В работе</option>
+      <option value="closed" {% if ticket.status == "closed" %}selected{% endif %}>Закрыта</option>
+    </select>
+  </label>
+  {% else %}
+  <p>Статус: <strong>{{ ticket.status }}</strong></p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Ответы поддержки</h2>
+  <div id="comments">
+    {% for comment in ticket.comments %}
+    <article><strong>{{ comment.author.username }}</strong>: {{ comment.content }}</article>
+    {% else %}
+    <p id="no-comments">Ответов пока нет</p>
+    {% endfor %}
+  </div>
+  {% if user.role == "support" %}
+  <form id="comment-form" data-ticket-id="{{ ticket.id }}">
+    <textarea name="content" required placeholder="Ответ сотруднику"></textarea>
+    <button type="submit">Добавить ответ</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
+
